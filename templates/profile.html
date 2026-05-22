@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% block title %}{{ t.nav_profile }} · YAMAN{% endblock %}
+
+{% block content %}
+<div class="flex items-center gap-3 mb-6">
+  <span class="y-mark lg">{{ me.name[0] }}</span>
+  <div>
+    <h1 class="text-2xl font-bold">{{ me.name }}</h1>
+    <p class="text-sm text-stone-500">{{ me.email }} ·
+      <span class="badge
+        {% if me.role == 'farmer' %}b-green
+        {% elif me.role == 'warehouse' %}b-blue
+        {% elif me.role == 'lender' %}b-amber
+        {% else %}b-gray{% endif %}">{{ t[me.role] if me.role in t else me.role }}</span>
+      <span class="badge b-gray">{{ t['p_' + me.product_focus] if ('p_' + me.product_focus) in t else me.product_focus }}</span>
+      <span class="text-stone-500 ms-1">· {{ me.country }}</span>
+    </p>
+  </div>
+</div>
+
+<!-- Balances -->
+<section class="grid md:grid-cols-4 gap-4 mb-8">
+  <div class="card p-4">
+    <div class="stat-label">{{ t.try_balance }}</div>
+    <div class="stat-value">₺{{ "{:,.2f}".format(me.try_balance) }}</div>
+    {% if me.tax_owed_try > 0 %}
+    <div class="text-xs text-brand-dark mt-1">{{ t.mortgaged_balance }}: ₺{{ "{:,.2f}".format(me.tax_owed_try) }}</div>
+    {% endif %}
+  </div>
+  <div class="card p-4">
+    <div class="stat-label">{{ t.usd_balance }}</div>
+    <div class="stat-value">${{ "{:,.2f}".format(me.usd_balance) }}</div>
+    <div class="text-xs text-stone-500 mt-1">{{ t.fx_usd_try }}: <span id="fx-usd-try">{{ "%.2f"|format(latest_price.usd_try) }}</span></div>
+  </div>
+  <div class="card p-4">
+    <div class="stat-label">{{ t.kyc_status }}</div>
+    <div class="mt-1">
+      <span class="badge
+        {% if me.kyc_status == 'verified' %}b-green
+        {% elif me.kyc_status == 'pending' %}b-amber
+        {% else %}b-gray{% endif %}">
+        {% if me.kyc_status == 'verified' %}{{ t.kyc_verified }}
+        {% elif me.kyc_status == 'pending' %}{{ t.kyc_pending }}
+        {% else %}{{ t.kyc_none }}{% endif %}
+      </span>
+    </div>
+    <div class="text-xs text-stone-500 mt-1">ID: {{ me.kyc_id_no or "—" }}</div>
+  </div>
+  <div class="card p-4">
+    <div class="stat-label">{{ t.tax_owed }}</div>
+    <div class="stat-value" style="color: {% if me.tax_owed_try > 0 %}#b91c1c{% else %}#157a3d{% endif %}">₺{{ "{:,.2f}".format(me.tax_owed_try) }}</div>
+    <a href="/tax" class="text-xs text-brand-dark hover:text-brand">{{ t.tax }} →</a>
+  </div>
+</section>
+
+<!-- KYC reverify card (if not verified) -->
+{% if me.kyc_status != 'verified' %}
+<section class="card p-5 mb-8">
+  <h2 class="section-h mb-3">{{ t.kyc }}</h2>
+  <div class="flex flex-wrap items-center gap-6">
+    <div class="face-placeholder">📷<br/>{{ t.kyc_face_simulated }}</div>
+    <div class="flex-1 min-w-[240px]">
+      <label>{{ t.kyc_id_no }}</label>
+      <input type="text" id="kyc-id" class="w-full mt-1" placeholder="12345678901"/>
+      <label class="flex items-center gap-2 mt-2">
+        <input type="checkbox" id="kyc-face" checked /> <span>{{ t.kyc_face_check }}</span>
+      </label>
+      <button onclick="verifyKyc()" class="btn btn-primary mt-3">{{ t.submit }}</button>
+    </div>
+  </div>
+</section>
+{% endif %}
+
+<!-- Recent trades -->
+<section class="mb-8">
+  <h2 class="section-h mb-3">{{ t.history }}</h2>
+  {% if trades %}
+  <div class="card overflow-x-auto">
+    <table class="tbl">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>{{ t.summary }}</th>
+          <th>Side</th>
+          <th>Qty</th>
+          <th>{{ t.total }} USD</th>
+          <th>{{ t.tax }}</th>
+          <th>{{ t.created_at }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for tr in trades %}
+        <tr>
+          <td class="mono num">#{{ tr.id }}</td>
+          <td>{{ tr.market }}</td>
+          <td>
+            <span class="badge {% if tr.side == 'BUY' %}b-green{% else %}b-red{% endif %}">{{ tr.side }}</span>
+          </td>
+          <td class="mono num">{{ "%.2f"|format(tr.quantity) }} {{ tr.unit }}</td>
+          <td class="mono num">${{ "{:,.2f}".format(tr.total_usd) }}</td>
+          <td>
+            {% if tr.tax_paid %}
+              <span class="badge b-green">{{ t.tax_paid }}</span>
+            {% else %}
+              <span class="badge b-red">₺{{ "{:,.0f}".format(tr.tax_amount_try) }}</span>
+            {% endif %}
+          </td>
+          <td class="text-xs text-stone-500">{{ tr.executed_at.strftime("%Y-%m-%d") }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="text-stone-500 text-sm">{{ t.no_data }}</p>
+  {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function verifyKyc() {
+  const id = document.getElementById('kyc-id').value.trim();
+  const face = document.getElementById('kyc-face').checked;
+  if (!id || id.length < 6) { alert('ID must be ≥ 6 digits'); return; }
+  const r = await fetch('/api/kyc/verify', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({kyc_id_no: id, face_ok: face})
+  });
+  if (r.ok) window.location.reload();
+  else { const d = await r.json(); alert(d.detail || 'Error'); }
+}
+</script>
+{% endblock %}

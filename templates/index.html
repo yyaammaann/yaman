@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% block title %}YAMAN — {{ t.wheat_index }}{% endblock %}
+
+{% block content %}
+<!-- Hero -->
+<section class="hero-grad rounded-2xl p-6 md:p-10 mb-8">
+  <div class="grid md:grid-cols-2 gap-10 items-center">
+    <div>
+      <div class="flex items-center gap-3 mb-3">
+        <span class="y-mark lg">Y</span>
+        <span class="y-word text-3xl">YAMAN</span>
+      </div>
+      <h1 class="text-3xl md:text-4xl font-black leading-tight tracking-tight text-stone-800">
+        {{ t.wheat_index }}, <span class="text-brand-dark">livestock</span>,
+        <span class="text-amber-700">ranches</span>,
+        <span class="text-green-700">Italian cheese</span> &
+        <span class="text-blue-700">global wheat</span>
+      </h1>
+      <p class="mt-3 text-stone-600 text-base leading-relaxed">{{ t.tagline }}</p>
+      <div class="mt-5 flex flex-wrap gap-3">
+        {% if session %}
+          <a href="/dashboard" class="btn btn-primary">{{ t.cta_dashboard }}</a>
+        {% else %}
+          <a href="/login" class="btn btn-primary">{{ t.cta_login }}</a>
+          <a href="/register" class="btn btn-soft">{{ t.cta_register }}</a>
+        {% endif %}
+        <a href="/global-market" class="btn btn-soft">🌍 {{ t.nav_global }}</a>
+      </div>
+
+      <div class="mt-7 grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <div class="card p-3">
+          <div class="stat-label">{{ t.wheat_index }}</div>
+          <div class="font-mono text-2xl font-black text-brand-dark tabular">
+            <span id="hero-price">{{ "%.2f"|format(latest_price.price_try) if latest_price else "—" }}</span>
+          </div>
+          <div class="text-xs text-stone-400">{{ t.per_ton }}</div>
+        </div>
+        <div class="card p-3">
+          <div class="stat-label">{{ t.tmo_ref }}</div>
+          <div class="font-mono text-sm text-stone-700 tabular" id="tmo-val">
+            {{ "%.0f"|format(latest_price.component_tmo_ref) if latest_price else "—" }}
+          </div>
+        </div>
+        <div class="card p-3">
+          <div class="stat-label">{{ t.cbot_equiv }}</div>
+          <div class="font-mono text-sm text-stone-700 tabular" id="cbot-val">
+            {{ "%.0f"|format(latest_price.component_cbot_try) if latest_price else "—" }}
+          </div>
+        </div>
+        <div class="card p-3">
+          <div class="stat-label">{{ t.fx_usd_try }}</div>
+          <div class="font-mono text-sm text-stone-700 tabular" id="fx-usd-try">
+            {{ "%.2f"|format(latest_price.usd_try) if latest_price else "—" }}
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card p-4">
+      <div class="text-xs text-stone-500 mb-2 flex items-center justify-between">
+        <span>{{ t.wheat_index }} — last 120 ticks</span>
+        <span class="badge b-red">LIVE</span>
+      </div>
+      <div style="position:relative; height:260px;">
+        <canvas id="price-chart"></canvas>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- How it works -->
+<section class="grid md:grid-cols-3 gap-4 mb-8">
+  <div class="tile">
+    <div class="text-3xl mb-2">🌾</div>
+    <h3 class="font-bold text-lg text-stone-800 mb-1">{{ t.farmer }}</h3>
+    <p class="text-sm text-stone-600 leading-relaxed">{{ t.how_farmers }}</p>
+  </div>
+  <div class="tile">
+    <div class="text-3xl mb-2">🏭</div>
+    <h3 class="font-bold text-lg text-stone-800 mb-1">{{ t.warehouse }}</h3>
+    <p class="text-sm text-stone-600 leading-relaxed">{{ t.how_warehouses }}</p>
+  </div>
+  <div class="tile">
+    <div class="text-3xl mb-2">🏦</div>
+    <h3 class="font-bold text-lg text-stone-800 mb-1">{{ t.lender }}</h3>
+    <p class="text-sm text-stone-600 leading-relaxed">{{ t.how_lenders }}</p>
+  </div>
+</section>
+
+<!-- Marketplaces -->
+<section>
+  <h2 class="section-h mb-3">Marketplaces</h2>
+  <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+    <a href="/livestock" class="tile block">
+      <div class="text-3xl">🐄</div>
+      <div class="font-bold mt-2">{{ t.nav_livestock }}</div>
+      <div class="text-xs text-stone-500 mt-1">USD · cattle & sheep</div>
+    </a>
+    <a href="/ranches" class="tile block">
+      <div class="text-3xl">🏞️</div>
+      <div class="font-bold mt-2">{{ t.nav_ranches }}</div>
+      <div class="text-xs text-stone-500 mt-1">Buy a ranch · TR · AR · US</div>
+    </a>
+    <a href="/cheese" class="tile block">
+      <div class="text-3xl">🧀</div>
+      <div class="font-bold mt-2">{{ t.nav_cheese }}</div>
+      <div class="text-xs text-stone-500 mt-1">🇮🇹 DOP certified</div>
+    </a>
+    <a href="/global-market" class="tile block">
+      <div class="text-3xl">🌍</div>
+      <div class="font-bold mt-2">{{ t.nav_global }}</div>
+      <div class="text-xs text-stone-500 mt-1">CBOT wheat · live cattle · USD</div>
+    </a>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.addEventListener('DOMContentLoaded', () => {
+    initPriceChart('price-chart');
+  });
+</script>
+{% endblock %}

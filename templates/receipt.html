@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}{{ receipt.receipt_no }} · YAMAN{% endblock %}
+
+{% macro status_badge(s) %}
+  <span class="inline-block text-xs font-semibold px-2 py-0.5 rounded-full
+    {% if s == 'active' %}bg-green-900/60 text-green-400
+    {% elif s == 'pledged' %}bg-amber-900/60 text-amber-400
+    {% elif s == 'redeemed' %}bg-gray-800 text-gray-400
+    {% else %}bg-soil-700 text-wheat-400{% endif %}">
+    {{ t.get(s, s) }}
+  </span>
+{% endmacro %}
+
+{% block content %}
+<div class="mb-6">
+  <a href="/dashboard" class="text-sm text-wheat-500 hover:text-wheat-300 transition-colors">
+    ← {{ t.receipts }}
+  </a>
+</div>
+
+<div class="p-6 rounded-xl bg-soil-800 border border-wheat-800/40">
+  <!-- Header -->
+  <div class="flex items-start justify-between flex-wrap gap-4 mb-6">
+    <div>
+      <div class="text-xs uppercase tracking-widest text-wheat-500 mb-1">{{ t.receipt_detail }}</div>
+      <h1 class="font-mono text-3xl font-bold text-amber-300">{{ receipt.receipt_no }}</h1>
+      <div class="mt-1 flex items-center gap-2">
+        {{ status_badge(receipt.status) }}
+        <span class="text-xs text-wheat-500">{{ receipt.issued_at.strftime("%Y-%m-%d") }}</span>
+      </div>
+    </div>
+    <div class="text-end">
+      <div class="text-xs uppercase tracking-widest text-wheat-500 mb-1">{{ t.market_value }}</div>
+      <div class="font-mono text-2xl font-bold text-wheat-100 mv-cell" data-qty-tons="{{ receipt.quantity_tons }}">
+        ₺{{ "{:,.0f}".format(receipt.quantity_tons * (latest_price.price_try if latest_price else 18500)) }}
+      </div>
+      <div class="text-xs text-wheat-500 mt-0.5">{{ receipt.quantity_tons }} t × {{ t.live_price }}</div>
+    </div>
+  </div>
+
+  <!-- Details grid -->
+  <dl class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 text-sm">
+    <div class="p-3 rounded-lg bg-soil-900/60 border border-wheat-800/30">
+      <dt class="text-xs uppercase tracking-wider text-wheat-500 mb-1">{{ t.farmer_name }}</dt>
+      <dd class="text-wheat-100 font-semibold">{{ receipt.farmer.name }}</dd>
+    </div>
+    <div class="p-3 rounded-lg bg-soil-900/60 border border-wheat-800/30">
+      <dt class="text-xs uppercase tracking-wider text-wheat-500 mb-1">{{ t.warehouse }}</dt>
+      <dd class="text-wheat-100 font-semibold">{{ receipt.warehouse.name }}</dd>
+      <dd class="text-xs text-wheat-500 mt-0.5">{{ receipt.warehouse.location }}</dd>
+    </div>
+    <div class="p-3 rounded-lg bg-soil-900/60 border border-wheat-800/30">
+      <dt class="text-xs uppercase tracking-wider text-wheat-500 mb-1">{{ t.quantity_label }}</dt>
+      <dd class="text-wheat-100 font-mono font-semibold">{{ receipt.quantity_tons }} t</dd>
+    </div>
+    <div class="p-3 rounded-lg bg-soil-900/60 border border-wheat-800/30">
+      <dt class="text-xs uppercase tracking-wider text-wheat-500 mb-1">{{ t.grade }}</dt>
+      <dd class="text-wheat-100 font-semibold">{{ receipt.lot.grade }}</dd>
+    </div>
+    <div class="p-3 rounded-lg bg-soil-900/60 border border-wheat-800/30">
+      <dt class="text-xs uppercase tracking-wider text-wheat-500 mb-1">{{ t.status }}</dt>
+      <dd class="mt-0.5">{{ status_badge(receipt.status) }}</dd>
+    </div>
+    <div class="p-3 rounded-lg bg-soil-900/60 border border-wheat-800/30">
+      <dt class="text-xs uppercase tracking-wider text-wheat-500 mb-1">{{ t.issued_at }}</dt>
+      <dd class="text-wheat-100 font-mono text-sm">{{ receipt.issued_at.strftime("%Y-%m-%d %H:%M") }}</dd>
+    </div>
+  </dl>
+
+  <!-- Loan info if pledged -->
+  {% set ns = namespace(funded_lr=none) %}
+  {% for lr in receipt.loan_requests %}
+    {% if lr.status == 'funded' and lr.loan %}
+      {% set ns.funded_lr = lr %}
+    {% endif %}
+  {% endfor %}
+
+  {% if ns.funded_lr %}
+  <div class="mt-6 pt-5 border-t border-wheat-800/30">
+    <h2 class="text-sm font-semibold uppercase tracking-widest text-wheat-500 mb-3">{{ t.loan_detail }}</h2>
+    <div class="flex flex-wrap items-center gap-4 p-4 rounded-lg bg-blue-900/20 border border-blue-800/40">
+      <div>
+        <div class="text-xs text-wheat-500">{{ t.principal }}</div>
+        <div class="font-mono text-wheat-100 font-bold">₺{{ "{:,.0f}".format(ns.funded_lr.loan.principal) }}</div>
+      </div>
+      <div>
+        <div class="text-xs text-wheat-500">{{ t.total_repayment }}</div>
+        <div class="font-mono text-green-300 font-bold">₺{{ "{:,.0f}".format(ns.funded_lr.loan.total_repayment) }}</div>
+      </div>
+      <div>
+        <div class="text-xs text-wheat-500">{{ t.funded_at }}</div>
+        <div class="text-wheat-300 text-sm">{{ ns.funded_lr.loan.funded_at.strftime("%Y-%m-%d") }}</div>
+      </div>
+      <div class="ms-auto">
+        <a href="/loans/{{ ns.funded_lr.loan.id }}"
+           class="text-sm bg-blue-900/40 hover:bg-blue-800/60 text-blue-300 px-4 py-2 rounded-lg transition-colors font-semibold">
+          {{ t.loan_detail }} #{{ ns.funded_lr.loan.id }} →
+        </a>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

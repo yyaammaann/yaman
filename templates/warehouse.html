@@ -1,0 +1,187 @@
+{% extends "base.html" %}
+{% block title %}{{ t.warehouse_dashboard }} · YAMAN{% endblock %}
+
+{% macro status_badge(s) %}
+  <span class="badge
+    {% if s == 'active' %}b-green
+    {% elif s == 'pledged' %}b-amber
+    {% elif s == 'redeemed' %}b-gray
+    {% elif s == 'approved' %}b-green
+    {% elif s == 'pending' %}b-amber
+    {% elif s == 'rejected' %}b-red
+    {% else %}b-gray{% endif %}">
+    {{ t.get(s, s) }}
+  </span>
+{% endmacro %}
+
+{% block content %}
+<div class="flex items-baseline justify-between flex-wrap gap-2 mb-6">
+  <h1 class="text-2xl font-bold">🏭 {{ t.warehouse_dashboard }}</h1>
+  <span class="text-sm text-stone-500">{{ session.name }}</span>
+</div>
+
+<!-- Capacity overview per warehouse -->
+{% if wh_data %}
+<section class="grid md:grid-cols-2 gap-4 mb-8">
+  {% for w in wh_data %}
+  <div class="card p-5">
+    <div class="flex items-start justify-between mb-3">
+      <div>
+        <div class="font-bold text-lg">{{ w.wh.name }}</div>
+        <div class="text-xs text-stone-500">{{ w.wh.location }} · code {{ w.wh.code }}</div>
+      </div>
+      <span class="badge {% if w.wh.product_type == 'wheat' %}b-amber{% elif w.wh.product_type == 'cattle' %}b-blue{% elif w.wh.product_type == 'cheese' %}b-green{% else %}b-gray{% endif %}">
+        {{ t['p_' + w.wh.product_type] if ('p_' + w.wh.product_type) in t else w.wh.product_type }}
+      </span>
+    </div>
+
+    <div class="cap-bar"><span style="width: {{ '%.1f'|format(w.used_pct) }}%"></span></div>
+    <div class="mt-2 flex items-center justify-between text-xs flex-wrap gap-2">
+      <span class="text-stone-500">{{ t.used_capacity }}: <b class="text-stone-700 tabular">{{ "%.1f"|format(w.used) }} t</b></span>
+      <span class="text-stone-500">{{ t.free_capacity }}: <b class="text-green-700 tabular">{{ "%.1f"|format(w.free) }} t ({{ "%.1f"|format(w.free_pct) }}%)</b></span>
+      <span class="text-stone-500">{{ t.capacity }}: <b class="tabular">{{ "%.0f"|format(w.wh.capacity_tons) }} t</b></span>
+    </div>
+    {% if w.pending_qty > 0 %}
+    <div class="mt-2 text-xs text-stone-500">
+      {{ t.pending_lots }}: <span class="text-brand-dark tabular">{{ "%.1f"|format(w.pending_qty) }} t</span> — {{ t.remaining_after }}:
+      <b class="tabular">{% if (w.free - w.pending_qty) > 0 %}{{ "%.1f"|format(w.free - w.pending_qty) }}{% else %}0.0{% endif %} t</b>
+    </div>
+    {% endif %}
+
+    {% if w.occupants %}
+    <div class="mt-4 divider pt-3">
+      <div class="section-h mb-2">{{ t.who_stores_what }} ({{ w.occupants|length }})</div>
+      <div class="space-y-1.5 text-xs">
+        {% for lot in w.occupants %}
+        <div class="flex items-center justify-between bg-stone-50 rounded-md px-3 py-2">
+          <div>
+            <span class="font-semibold text-stone-700">{{ lot.farmer.name }}</span>
+            <span class="text-stone-400">·</span>
+            <span class="tabular">{{ "%.1f"|format(lot.quantity_tons) }} t</span>
+            <span class="text-stone-400">·</span>
+            <span>{{ lot.grade }}</span>
+          </div>
+          <div class="text-stone-400">
+            {% if lot.expected_exit_at %}
+              {{ t.expected_exit }}: <span class="text-stone-600">{{ lot.expected_exit_at.strftime("%Y-%m-%d") }}</span>
+            {% else %}
+              {{ lot.storage_days }} {{ t.days }}
+            {% endif %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+
+<!-- Pending Lots -->
+<section>
+  <h2 class="section-h mb-3">
+    {{ t.pending_lots }}
+    {% if pending_lots %}<span class="count-pill">{{ pending_lots|length }}</span>{% endif %}
+  </h2>
+  {% if pending_lots %}
+  <div class="card overflow-x-auto">
+    <table class="tbl">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>{{ t.farmer_name }}</th>
+          <th>{{ t.warehouse }}</th>
+          <th>{{ t.product_type }}</th>
+          <th>{{ t.quantity_label }}</th>
+          <th>{{ t.grade }}</th>
+          <th>{{ t.storage_days }}</th>
+          <th>{{ t.created_at }}</th>
+          <th>{{ t.decision }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for lot in pending_lots %}
+        <tr>
+          <td class="mono num">{{ lot.id }}</td>
+          <td>{{ lot.farmer.name }}</td>
+          <td class="text-xs text-stone-500">{{ lot.warehouse.name }}</td>
+          <td><span class="badge b-gray">{{ t['p_' + lot.product_type] if ('p_' + lot.product_type) in t else lot.product_type }}</span></td>
+          <td class="mono num">{{ lot.quantity_tons }} t</td>
+          <td>{{ lot.grade }}</td>
+          <td>
+            <input type="number" id="days-{{lot.id}}" value="{{ lot.storage_days or 90 }}" min="1" max="730" class="w-20" />
+          </td>
+          <td class="text-xs text-stone-500">{{ lot.created_at.strftime("%Y-%m-%d %H:%M") }}</td>
+          <td>
+            <div class="flex gap-1.5">
+              <button onclick="decideLot({{ lot.id }}, 'approve')" class="btn btn-green btn-sm">{{ t.approve }}</button>
+              <button onclick="decideLot({{ lot.id }}, 'reject')"  class="btn btn-red btn-sm">{{ t.reject }}</button>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="text-stone-500 text-sm">{{ t.no_data }}</p>
+  {% endif %}
+</section>
+
+<!-- Issued Receipts -->
+<section class="mt-8 mb-8">
+  <h2 class="section-h mb-3">{{ t.issued_receipts }}</h2>
+  {% if issued_receipts %}
+  <div class="card overflow-x-auto">
+    <table class="tbl">
+      <thead>
+        <tr>
+          <th>{{ t.receipt_no }}</th>
+          <th>{{ t.farmer_name }}</th>
+          <th>{{ t.quantity_label }}</th>
+          <th>{{ t.status }}</th>
+          <th>{{ t.issued_at }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in issued_receipts %}
+        <tr>
+          <td><a href="/receipts/{{ r.id }}" class="mono font-bold">{{ r.receipt_no }}</a></td>
+          <td>{{ r.farmer.name }}</td>
+          <td class="mono num">{{ r.quantity_tons }} t</td>
+          <td>{{ status_badge(r.status) }}</td>
+          <td class="text-xs text-stone-500">{{ r.issued_at.strftime("%Y-%m-%d") }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="text-stone-500 text-sm">{{ t.no_data }}</p>
+  {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function decideLot(lotId, action) {
+  const label = action === 'approve' ? '{{ t.approve }}' : '{{ t.reject }}';
+  if (!confirm(label + ' lot #' + lotId + '?')) return;
+  let storage_days = 90;
+  if (action === 'approve') {
+    storage_days = parseInt(document.getElementById('days-' + lotId)?.value || '90');
+  }
+  const resp = await fetch(`/api/deposit/${lotId}/decision`, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({action, storage_days}),
+  });
+  if (resp.ok) window.location.reload();
+  else {
+    const d = await resp.json();
+    alert(d.detail || 'Error');
+  }
+}
+</script>
+{% endblock %}

@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}{{ t.create_account }} · YAMAN{% endblock %}
+
+{% block content %}
+<div class="max-w-2xl mx-auto">
+  <div class="flex items-center gap-3 mb-5">
+    <span class="y-mark lg">Y</span>
+    <div>
+      <h1 class="text-2xl font-bold">{{ t.create_account }}</h1>
+      <p class="text-sm text-stone-500">{{ t.tagline }}</p>
+    </div>
+  </div>
+
+  {% if error %}
+  <div class="mb-4 p-3 rounded-lg b-red badge" style="display:block;">
+    {{ error }}
+  </div>
+  {% endif %}
+
+  <form method="post" action="/register" class="card p-6 grid md:grid-cols-2 gap-5">
+    <div class="md:col-span-2">
+      <h2 class="section-h mb-2">1 · {{ t.email }} / {{ t.password }}</h2>
+    </div>
+    <div>
+      <label>{{ t.name }}</label>
+      <input type="text" name="name" required class="w-full mt-1" placeholder="Mehmet Yılmaz"/>
+    </div>
+    <div>
+      <label>{{ t.email }}</label>
+      <input type="email" name="email" required class="w-full mt-1" placeholder="you@yaman.tr"/>
+    </div>
+    <div>
+      <label>{{ t.password }}</label>
+      <input type="password" name="password" required class="w-full mt-1" placeholder="••••••"/>
+    </div>
+    <div>
+      <label>{{ t.country }}</label>
+      <select name="country" class="w-full mt-1">
+        <option value="TR">🇹🇷 Türkiye</option>
+        <option value="IT">🇮🇹 Italia</option>
+        <option value="US">🇺🇸 United States</option>
+        <option value="AR">🇦🇷 Argentina</option>
+        <option value="AU">🇦🇺 Australia</option>
+        <option value="DE">🇩🇪 Deutschland</option>
+        <option value="FR">🇫🇷 France</option>
+        <option value="UA">🇺🇦 Україна</option>
+      </select>
+    </div>
+
+    <div class="md:col-span-2 divider pt-4">
+      <h2 class="section-h mb-2">2 · {{ t.role }} / {{ t.product_focus }}</h2>
+    </div>
+    <div>
+      <label>{{ t.role }}</label>
+      <select name="role" class="w-full mt-1">
+        <option value="farmer">{{ t.farmer }}</option>
+        <option value="warehouse">{{ t.warehouse }}</option>
+        <option value="lender">{{ t.lender }}</option>
+        <option value="trader" selected>{{ t.trader }}</option>
+      </select>
+    </div>
+    <div>
+      <label>{{ t.product_focus }}</label>
+      <select name="product_focus" class="w-full mt-1">
+        <option value="wheat">{{ t.p_wheat }}</option>
+        <option value="cattle">{{ t.p_cattle }}</option>
+        <option value="sheep">{{ t.p_sheep }}</option>
+        <option value="cheese">{{ t.p_cheese }}</option>
+        <option value="mixed" selected>{{ t.p_mixed }}</option>
+      </select>
+    </div>
+
+    <div class="md:col-span-2 divider pt-4">
+      <h2 class="section-h mb-2">3 · {{ t.kyc }}</h2>
+    </div>
+    <div>
+      <label>{{ t.kyc_id_no }}</label>
+      <input type="text" name="kyc_id_no" minlength="6" class="w-full mt-1" placeholder="12345678901"/>
+      <p class="text-xs text-stone-500 mt-1">📋 {{ t.kyc_upload_id }} (UI placeholder)</p>
+    </div>
+    <div>
+      <label class="flex items-center gap-2 mt-1">
+        <input type="checkbox" name="face_ok" checked class="w-4 h-4"/>
+        <span>{{ t.kyc_face_check }}</span>
+      </label>
+      <div class="mt-3 flex items-center gap-3">
+        <div class="face-placeholder">📷<br/>{{ t.kyc_face_simulated }}</div>
+        <button type="button" class="btn btn-soft btn-sm">{{ t.kyc_capture_face }}</button>
+      </div>
+    </div>
+
+    <div class="md:col-span-2 flex items-center justify-between pt-2">
+      <p class="text-xs text-stone-500">Welcome credit: ₺10,000 + $500</p>
+      <button type="submit" class="btn btn-primary">{{ t.create_account }}</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}{{ t.login }} · YAMAN{% endblock %}
+
+{% block content %}
+<div class="max-w-md mx-auto mt-8">
+  <div class="card p-8 shadow-sm">
+    <div class="flex items-center gap-3 mb-1">
+      <span class="y-mark">Y</span>
+      <h1 class="text-2xl font-bold">{{ t.login }}</h1>
+    </div>
+    <p class="text-sm text-stone-500 mb-6">{{ t.tagline }}</p>
+
+    {% if error %}
+    <div class="mb-4 p-3 rounded-lg badge b-red" style="display:block;">
+      {{ error }}
+    </div>
+    {% endif %}
+
+    <form method="post" action="/login" class="space-y-4">
+      <div>
+        <label>{{ t.email }}</label>
+        <input type="email" name="email" required autofocus class="w-full mt-1" placeholder="you@yaman.tr" />
+      </div>
+      <div>
+        <label>{{ t.password }}</label>
+        <input type="password" name="password" required class="w-full mt-1" placeholder="demo" />
+      </div>
+      <button type="submit" class="btn btn-primary w-full justify-center">{{ t.login }}</button>
+    </form>
+
+    <div class="mt-4 text-center text-xs text-stone-500">
+      {{ t.create_account }}? <a href="/register" class="text-brand-dark font-semibold">{{ t.register }}</a>
+    </div>
+
+    <!-- Demo accounts -->
+    <div class="mt-6 pt-4 divider">
+      <p class="text-xs text-stone-500 mb-2">Demo accounts (password: <code class="text-stone-700">demo</code>)</p>
+      <div class="space-y-1">
+        {% set demo = [
+          ("farmer",    "ahmet@yaman.tr",          "Ahmet Yılmaz (wheat)"),
+          ("farmer",    "fatma@yaman.tr",          "Fatma Demir (wheat)"),
+          ("farmer",    "mehmet@yaman.tr",         "Mehmet Kaya (wheat)"),
+          ("farmer",    "emine@yaman.tr",          "Emine Şahin (cattle)"),
+          ("farmer",    "hasan@yaman.tr",          "Hasan Çelik (sheep)"),
+          ("warehouse", "konya.silos@yaman.tr",    "Konya Silo"),
+          ("warehouse", "edirne.silos@yaman.tr",   "Edirne Silo"),
+          ("warehouse", "kayseri.barn@yaman.tr",   "Kayseri Ahır"),
+          ("warehouse", "parma.caseificio@yaman.it","Caseificio di Parma"),
+          ("lender",    "bank.zir@yaman.tr",       "Zir Tarım Kredi"),
+          ("lender",    "coop.anatolia@yaman.tr",  "Anadolu Kooperatif"),
+          ("trader",    "trader@yaman.tr",         "Global Tahıl Trader"),
+        ] %}
+        {% for role, email, name in demo %}
+        <button onclick="fillLogin('{{ email }}')" class="w-full text-left text-xs px-3 py-1.5 rounded-md hover:bg-stone-50 flex items-center gap-2">
+          <span class="badge
+            {% if role == 'farmer' %}b-green
+            {% elif role == 'warehouse' %}b-blue
+            {% elif role == 'lender' %}b-amber
+            {% else %}b-gray{% endif %}">
+            {{ t[role] if role in t else role }}
+          </span>
+          <span class="text-stone-700">{{ name }}</span>
+          <span class="text-stone-400 ms-auto">{{ email }}</span>
+        </button>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function fillLogin(email) {
+  document.querySelector('input[name=email]').value = email;
+  document.querySelector('input[name=password]').value = 'demo';
+}
+</script>
+{% endblock %}

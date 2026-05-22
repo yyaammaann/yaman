@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% block title %}{{ t.lender_dashboard }} · YAMAN{% endblock %}
+
+{% macro status_badge(s) %}
+  <span class="badge
+    {% if s == 'open' %}b-amber
+    {% elif s == 'funded' %}b-blue
+    {% elif s == 'repaid' %}b-green
+    {% elif s == 'rejected' %}b-red
+    {% else %}b-gray{% endif %}">
+    {{ t.get(s, s) }}
+  </span>
+{% endmacro %}
+
+{% block content %}
+<div class="flex items-baseline justify-between flex-wrap gap-2 mb-6">
+  <h1 class="text-2xl font-bold">🏦 {{ t.lender_dashboard }}</h1>
+  <span class="text-sm text-stone-500">{{ session.name }}</span>
+</div>
+
+{% if me %}
+<section class="grid md:grid-cols-3 gap-3 mb-8">
+  <div class="card p-4">
+    <div class="stat-label">{{ t.try_balance }}</div>
+    <div class="stat-value">₺{{ "{:,.0f}".format(me.try_balance) }}</div>
+  </div>
+  <div class="card p-4">
+    <div class="stat-label">{{ t.usd_balance }}</div>
+    <div class="stat-value">${{ "{:,.0f}".format(me.usd_balance) }}</div>
+  </div>
+  <div class="card p-4">
+    <div class="stat-label">{{ t.kyc_status }}</div>
+    <div class="mt-1"><span class="badge
+      {% if me.kyc_status == 'verified' %}b-green{% else %}b-amber{% endif %}">
+      {% if me.kyc_status == 'verified' %}{{ t.kyc_verified }}{% else %}{{ t.kyc_pending }}{% endif %}
+    </span></div>
+  </div>
+</section>
+{% endif %}
+
+<!-- Open Loan Requests -->
+<section>
+  <h2 class="section-h mb-3">
+    {{ t.open_requests }}
+    {% if open_reqs %}<span class="count-pill">{{ open_reqs|length }}</span>{% endif %}
+  </h2>
+  <p class="text-xs text-stone-500 mb-3">{{ t.ltv_50_warning }}</p>
+  {% if open_reqs %}
+  <div class="card overflow-x-auto">
+    <table class="tbl">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>{{ t.farmer_name }}</th>
+          <th>{{ t.receipt_no }}</th>
+          <th>{{ t.quantity_label }}</th>
+          <th>{{ t.market_value }}</th>
+          <th>{{ t.amount }}</th>
+          <th>LTV</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for lr, mv in open_reqs %}
+        <tr>
+          <td class="mono num">{{ lr.id }}</td>
+          <td>{{ lr.farmer.name }}</td>
+          <td><a href="/receipts/{{ lr.receipt.id }}" class="mono font-bold">{{ lr.receipt.receipt_no }}</a></td>
+          <td class="mono num">{{ lr.receipt.quantity_tons }} t</td>
+          <td class="mono num mv-cell" data-qty-tons="{{ lr.receipt.quantity_tons }}">₺{{ "{:,.0f}".format(mv) }}</td>
+          <td class="mono num">₺{{ "{:,.0f}".format(lr.amount_try) }}</td>
+          <td>
+            {% set ltv = (lr.amount_try / mv * 100) if mv else 0 %}
+            <span class="badge {% if ltv > 50 %}b-red{% elif ltv > 35 %}b-amber{% else %}b-green{% endif %}">{{ "%.1f"|format(ltv) }}%</span>
+          </td>
+          <td>
+            <button onclick="fundLoan({{ lr.id }})" class="btn btn-primary btn-sm">{{ t.fund }}</button>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="text-stone-500 text-sm">{{ t.no_data }}</p>
+  {% endif %}
+</section>
+
+<!-- Funded Portfolio -->
+<section class="mt-8 mb-8">
+  <h2 class="section-h mb-3">{{ t.portfolio }}</h2>
+  {% if my_loans %}
+  <div class="card overflow-x-auto">
+    <table class="tbl">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>{{ t.receipt_no }}</th>
+          <th>{{ t.farmer_name }}</th>
+          <th>{{ t.principal }}</th>
+          <th>{{ t.total_repayment }}</th>
+          <th>{{ t.status }}</th>
+          <th>{{ t.funded_at }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for loan in my_loans %}
+        <tr>
+          <td class="mono num"><a href="/loans/{{ loan.id }}">{{ loan.id }}</a></td>
+          <td><a href="/receipts/{{ loan.request.receipt.id }}" class="mono font-bold">{{ loan.request.receipt.receipt_no }}</a></td>
+          <td>{{ loan.request.farmer.name }}</td>
+          <td class="mono num">₺{{ "{:,.0f}".format(loan.principal) }}</td>
+          <td class="mono num text-green-700">₺{{ "{:,.0f}".format(loan.total_repayment) }}</td>
+          <td>{{ status_badge(loan.status) }}</td>
+          <td class="text-xs text-stone-500">{{ loan.funded_at.strftime("%Y-%m-%d") }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="text-stone-500 text-sm">{{ t.no_data }}</p>
+  {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function fundLoan(requestId) {
+  if (!confirm('Fund loan request #' + requestId + '?')) return;
+  const resp = await fetch(`/api/loan/${requestId}/fund`, {method: 'POST'});
+  if (resp.ok) window.location.reload();
+  else { const d = await resp.json(); alert(d.detail || 'Error'); }
+}
+</script>
+{% endblock %}

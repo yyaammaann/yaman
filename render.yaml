@@ -1,0 +1,20 @@
+# Render.com Blueprint
+# Deploy: push this repo to GitHub, then in Render → New → Blueprint → connect repo.
+# The free plan sleeps after 15 min of inactivity (first request takes ~30s to wake).
+services:
+  - type: web
+    name: yaman
+    runtime: python
+    plan: free
+    region: frankfurt           # closest to TR; change if you prefer
+    branch: main
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.5
+      - key: YAMAN_SECRET
+        generateValue: true     # Render generates a strong random secret
+      - key: YAMAN_DB_PATH
+        value: /tmp/yaman.db    # ephemeral; DB auto-reseeds when empty
+    autoDeploy: true

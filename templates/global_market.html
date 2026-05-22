@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+{% block title %}{{ t.global_market }} · YAMAN{% endblock %}
+
+{% block content %}
+<div class="flex items-baseline justify-between flex-wrap gap-2 mb-6">
+  <div>
+    <h1 class="text-2xl font-bold">🌍 {{ t.global_market }}</h1>
+    <p class="text-sm text-stone-500">{{ t.trade_in_usd }}</p>
+  </div>
+  {% if me %}
+  <div class="text-sm text-stone-600">{{ t.usd_balance }}: <b>${{ "{:,.2f}".format(me.usd_balance) }}</b> · {{ t.try_balance }}: <b>₺{{ "{:,.0f}".format(me.try_balance) }}</b></div>
+  {% endif %}
+</div>
+
+<!-- Live USD-denominated tickers -->
+<section class="grid md:grid-cols-4 gap-4 mb-8">
+  <div class="card p-4">
+    <div class="stat-label">{{ t.global_wheat }}</div>
+    <div class="stat-value" id="wheat-cbot-usd">${{ "{:,.2f}".format(latest_price.wheat_cbot_usd) }}</div>
+    <div class="text-xs text-stone-500">CBOT spot, USD/ton</div>
+  </div>
+  <div class="card p-4">
+    <div class="stat-label">{{ t.global_cattle }}</div>
+    <div class="stat-value" id="cattle-live-usd">${{ "{:,.2f}".format(latest_price.cattle_live_usd) }}</div>
+    <div class="text-xs text-stone-500">CME Live Cattle, USD/head</div>
+  </div>
+  <div class="card p-4">
+    <div class="stat-label">{{ t.global_cheese }}</div>
+    <div class="stat-value" id="parmigiano-eur">€{{ "%.2f"|format(latest_price.parmigiano_eur_kg) }}</div>
+    <div class="text-xs text-stone-500">Parmigiano spot, EUR/kg</div>
+  </div>
+  <div class="card p-4">
+    <div class="stat-label">{{ t.fx_usd_try }} · {{ t.fx_eur_try }}</div>
+    <div class="stat-value tabular"><span id="fx-usd-try">{{ "%.2f"|format(latest_price.usd_try) }}</span> · <span id="fx-eur-try">{{ "%.2f"|format(latest_price.eur_try) }}</span></div>
+  </div>
+</section>
+
+<!-- Trade form -->
+{% if session %}
+<section class="card p-5 mb-8">
+  <h2 class="section-h mb-4">{{ t.trade }}</h2>
+  <div class="grid md:grid-cols-5 gap-3 items-end">
+    <div>
+      <label>{{ t.product_type }}</label>
+      <select id="gm-market" class="w-full mt-1">
+        <option value="WHEAT_CBOT">{{ t.global_wheat }}</option>
+        <option value="CATTLE_LIVE">{{ t.global_cattle }}</option>
+      </select>
+    </div>
+    <div>
+      <label>Side</label>
+      <select id="gm-side" class="w-full mt-1">
+        <option value="BUY">{{ t.buy }}</option>
+        <option value="SELL">{{ t.sell }}</option>
+      </select>
+    </div>
+    <div>
+      <label>{{ t.quantity_label }} / head</label>
+      <input type="number" id="gm-qty" min="1" value="10" class="w-full mt-1"/>
+    </div>
+    <div>
+      <label>Est. {{ t.total }} (USD)</label>
+      <input type="text" id="gm-total" readonly class="w-full mt-1 bg-stone-50"/>
+    </div>
+    <div>
+      <button onclick="submitTrade()" class="btn btn-primary w-full">{{ t.trade }}</button>
+    </div>
+  </div>
+  <p class="text-xs text-stone-500 mt-3">{{ t.vat_18 }} on TRY equivalent · settles immediately in USD balance.</p>
+</section>
+{% else %}
+<div class="card p-4 mb-6 text-sm">{{ t.cta_login }} <a href="/login" class="text-brand-dark font-semibold">→</a></div>
+{% endif %}
+
+<!-- Trade history -->
+<section>
+  <h2 class="section-h mb-3">{{ t.history }} ({{ trades|length }})</h2>
+  {% if trades %}
+  <div class="card overflow-x-auto">
+    <table class="tbl">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>{{ t.product_type }}</th>
+          <th>Side</th>
+          <th>Trader</th>
+          <th>Qty</th>
+          <th>Px (USD)</th>
+          <th>Total</th>
+          <th>{{ t.tax }}</th>
+          <th>When</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for tr in trades %}
+        <tr>
+          <td class="mono num">#{{ tr.id }}</td>
+          <td>{{ tr.market }}</td>
+          <td><span class="badge {% if tr.side == 'BUY' %}b-green{% else %}b-red{% endif %}">{{ tr.side }}</span></td>
+          <td>{{ tr.user.name if tr.user else "—" }}</td>
+          <td class="mono num">{{ "%.2f"|format(tr.quantity) }} {{ tr.unit }}</td>
+          <td class="mono num">${{ "{:,.2f}".format(tr.price_usd) }}</td>
+          <td class="mono num"><b>${{ "{:,.2f}".format(tr.total_usd) }}</b></td>
+          <td>
+            {% if tr.tax_paid %}
+              <span class="badge b-green">{{ t.tax_paid }}</span>
+            {% else %}
+              <span class="badge b-red">₺{{ "{:,.0f}".format(tr.tax_amount_try) }}</span>
+            {% endif %}
+          </td>
+          <td class="text-xs text-stone-500">{{ tr.executed_at.strftime("%Y-%m-%d") }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="text-stone-500 text-sm">{{ t.no_data }}</p>
+  {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const livePrices = { WHEAT_CBOT: {{ latest_price.wheat_cbot_usd }}, CATTLE_LIVE: {{ latest_price.cattle_live_usd }} };
+function refreshTotal() {
+  const m = document.getElementById('gm-market').value;
+  const q = parseFloat(document.getElementById('gm-qty').value || '0');
+  const px = livePrices[m] || 0;
+  document.getElementById('gm-total').value = '$' + (q * px).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
+}
+window._onPriceTick = (t) => {
+  livePrices.WHEAT_CBOT  = t.wheat_cbot_usd;
+  livePrices.CATTLE_LIVE = t.cattle_live_usd;
+  refreshTotal();
+};
+async function submitTrade() {
+  const body = {
+    market: document.getElementById('gm-market').value,
+    side:   document.getElementById('gm-side').value,
+    quantity: parseFloat(document.getElementById('gm-qty').value || '0'),
+  };
+  const r = await fetch('/api/global/trade', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+  if (r.ok) window.location.reload();
+  else { const d = await r.json(); alert(d.detail || 'Error'); }
+}
+document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('gm-market')?.addEventListener('change', refreshTotal);
+  document.getElementById('gm-qty')?.addEventListener('input', refreshTotal);
+  refreshTotal();
+});
+</script>
+{% endblock %}

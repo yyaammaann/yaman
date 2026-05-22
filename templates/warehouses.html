@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block title %}{{ T('market.title') }} · YAMAN{% endblock %}
+{% block content %}
+<div class="flex items-baseline justify-between flex-wrap gap-3">
+  <h1 class="text-2xl font-semibold text-wheat-100">{{ T('market.title') }}</h1>
+  <div class="text-sm text-wheat-400">{{ T('market.subtitle') }}</div>
+</div>
+
+<section class="mt-6 p-2 rounded-xl bg-soil-800/80 border border-wheat-800/40">
+  <div id="market-map" style="height: 320px; border-radius: 10px;"></div>
+</section>
+
+{% if owned %}
+<section class="mt-6 p-4 rounded-xl bg-soil-800/80 border border-wheat-800/40">
+  <h2 class="text-wheat-100 font-semibold">{{ T('market.owned_title') }}</h2>
+  <table class="mt-3 w-full text-sm">
+    <thead class="text-wheat-400 text-xs uppercase">
+      <tr>
+        <th class="text-start py-2">{{ T('market.col_warehouse') }}</th>
+        <th class="text-start">{{ T('market.col_location') }}</th>
+        <th class="text-end">{{ T('market.col_capacity') }}</th>
+        <th class="text-end">{{ T('market.col_rent') }}</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in owned %}
+      <tr class="border-t border-wheat-800/30">
+        <td class="py-2 text-wheat-200">{{ item.w.name }}</td>
+        <td class="text-wheat-300">{{ item.w.city }} · {{ item.w.country }}</td>
+        <td class="text-end font-mono">{{ "{:,.0f}".format(item.w.capacity_tons) }} t</td>
+        <td class="text-end font-mono text-emerald-300">₺{{ "{:,.0f}".format(item.monthly_rent) }}</td>
+        <td class="text-end space-x-1 rtl:space-x-reverse">
+          {% if item.lease %}
+            <span class="px-2 py-1 rounded bg-emerald-900/60 text-emerald-200 text-xs">{{ T('market.leased') }}</span>
+            <form action="/api/warehouses/{{ item.w.id }}/lease/end" method="post" class="inline">
+              <button class="px-2 py-1 rounded-md bg-red-900/70 hover:bg-red-800 text-red-100 text-xs">{{ T('market.cancel_lease') }}</button>
+            </form>
+          {% else %}
+            <form action="/api/warehouses/{{ item.w.id }}/lease" method="post" class="inline">
+              <input type="hidden" name="term_months" value="60"/>
+              <button class="px-2 py-1 rounded-md bg-emerald-700 hover:bg-emerald-600 text-emerald-50 text-xs">{{ T('market.lease_to_gov') }}</button>
+            </form>
+          {% endif %}
+          {% if item.w.for_sale %}
+            <form action="/api/warehouses/{{ item.w.id }}/unlist" method="post" class="inline">
+              <button class="px-2 py-1 rounded-md bg-soil-700 text-wheat-200 text-xs">{{ T('market.unlist') }}</button>
+            </form>
+          {% else %}
+            <form action="/api/warehouses/{{ item.w.id }}/list" method="post" class="inline">
+              <input type="number" name="price_try" required min="100000" step="100000" value="{{ (item.w.capacity_tons * 1500)|int }}" class="bg-soil-900 border border-wheat-800/60 rounded-md p-1 w-32 font-mono text-wheat-100 text-xs"/>
+              <button class="px-2 py-1 rounded-md bg-wheat-500 text-soil-900 text-xs">{{ T('market.list_for_sale') }}</button>
+            </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+<section class="mt-6 p-4 rounded-xl bg-soil-800/80 border border-wheat-800/40">
+  <h2 class="text-wheat-100 font-semibold">{{ T('market.title') }}</h2>
+  <table class="mt-3 w-full text-sm">
+    <thead class="text-wheat-400 text-xs uppercase">
+      <tr>
+        <th class="text-start py-2">{{ T('market.col_warehouse') }}</th>
+        <th class="text-start">{{ T('market.col_location') }}</th>
+        <th class="text-end">{{ T('market.col_capacity') }}</th>
+        <th class="text-start">{{ T('market.col_owner') }}</th>
+        <th class="text-end">{{ T('market.col_rent') }}</th>
+        <th class="text-end">{{ T('market.col_price') }}</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in rows %}
+      <tr class="border-t border-wheat-800/30 {% if item.is_mine %}bg-emerald-900/10{% endif %}">
+        <td class="py-2 text-wheat-200">{{ item.w.name }}</td>
+        <td class="text-wheat-300">{{ item.w.city }} · {{ item.w.country }}</td>
+        <td class="text-end font-mono">{{ "{:,.0f}".format(item.w.capacity_tons) }} t</td>
+        <td class="text-wheat-300 text-xs">{% if item.w.owner %}{{ item.w.owner.name }}{% else %}<span class="text-wheat-500">{{ T('market.unowned') }}</span>{% endif %}</td>
+        <td class="text-end font-mono text-emerald-300">₺{{ "{:,.0f}".format(item.monthly_rent) }}</td>
+        <td class="text-end font-mono">
+          {% if item.w.for_sale %}₺{{ "{:,.0f}".format(item.w.sale_price_try) }}{% else %}—{% endif %}
+        </td>
+        <td class="text-end">
+          {% if item.is_mine %}
+            <span class="text-xs text-emerald-300">★</span>
+          {% elif item.w.for_sale %}
+            <form action="/api/warehouses/{{ item.w.id }}/buy" method="post" class="inline">
+              <button class="px-3 py-1 rounded-md bg-red-600 hover:bg-red-500 text-white text-xs font-medium">{{ T('market.buy') }}</button>
+            </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}
+{% block extra_scripts %}
+<script>
+  YAMAN.renderMarketMap('market-map', [
+    {% for item in rows %}
+    { name: {{ item.w.name|tojson }}, city: {{ item.w.city|tojson }}, country: {{ item.w.country|tojson }},
+      lat: {{ item.w.latitude }}, lng: {{ item.w.longitude }}, capacity_tons: {{ item.w.capacity_tons }},
+      for_sale: {{ 'true' if item.w.for_sale else 'false' }}, is_mine: {{ 'true' if item.is_mine else 'false' }} }{{ ',' if not loop.last else '' }}
+    {% endfor %}
+  ]);
+</script>
+{% endblock %}
