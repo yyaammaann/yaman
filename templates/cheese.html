@@ -54,8 +54,9 @@
         </div>
         {% if session %}
         <div class="flex items-center gap-2">
-          <input type="number" id="qty-{{c.id}}" value="1" min="1" max="{{c.stock_wheels}}" class="w-16 text-center"/>
+          <input type="number" id="qty-{{c.id}}" value="1" min="1" max="{{c.stock_wheels}}" class="w-14 text-center"/>
           <button onclick="buyCheese({{ c.id }})" class="btn btn-primary btn-sm">{{ t.buy }}</button>
+          <button onclick="openBid('CHEESE:{{ c.id }}', {{ c.price_eur_per_kg * c.wheel_kg }}, 'wheels')" class="btn btn-soft btn-sm">💬</button>
         </div>
         {% endif %}
       </div>
@@ -69,16 +70,102 @@
 {% endblock %}
 
 {% block scripts %}
+<!-- Bid modal -->
+<div id="bid-modal" style="display:none; position:fixed; inset:0; z-index:60; background:rgba(0,0,0,0.45); align-items:center; justify-content:center;">
+  <div class="card p-6 max-w-md w-[92%]" style="background:#fff;">
+    <div class="flex items-center justify-between mb-4">
+      <h3 class="font-bold text-lg">💬 Teklif Ver (Bid)</h3>
+      <button onclick="closeBid()" class="text-stone-500 hover:text-brand-dark text-2xl leading-none">×</button>
+    </div>
+    <div class="space-y-3">
+      <div class="card-2 p-3 text-xs">
+        <div class="text-stone-500">Ürün:</div>
+        <div id="bid-market-label" class="font-mono font-bold"></div>
+        <div class="mt-1 text-stone-500">Tekerlek başına satıcı istek (USD eşd.): <span id="bid-ask-px" class="text-stone-700 font-mono"></span></div>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <button id="bid-side-buy"  type="button" class="btn btn-green">BUY (teklif)</button>
+        <button id="bid-side-sell" type="button" class="btn btn-red">SELL (karşı teklif)</button>
+      </div>
+      <div>
+        <label>Limit fiyat (USD)</label>
+        <input type="number" id="bid-price" min="0" step="0.01" class="w-full mt-1"/>
+      </div>
+      <div>
+        <label>Görünürlük</label>
+        <div class="grid grid-cols-2 gap-2 mt-1">
+          <button id="bid-vis-public"  type="button" class="btn btn-sm btn-primary">🌐 Public</button>
+          <button id="bid-vis-private" type="button" class="btn btn-sm btn-soft">🔒 Private</button>
+        </div>
+      </div>
+      <button id="bid-submit" type="button" class="btn btn-primary w-full justify-center">Teklifi Gönder</button>
+      <div id="bid-msg" class="text-xs"></div>
+    </div>
+  </div>
+</div>
+
+<style>.active-side { outline: 3px solid rgba(220,38,38,0.2); }</style>
 <script>
 async function buyCheese(id) {
   const qty = parseInt(document.getElementById('qty-'+id).value || '1');
-  if (!confirm(qty + ' wheel(s)?')) return;
+  if (!confirm(qty + ' tekerlek?')) return;
   const r = await fetch(`/api/cheese/${id}/buy`, {
     method: 'POST', headers: {'Content-Type':'application/json'},
     body: JSON.stringify({wheels: qty})
   });
   if (r.ok) window.location.reload();
-  else { const d = await r.json(); alert(d.detail || 'Error'); }
+  else { const d = await r.json(); alert(d.detail || 'Hata'); }
 }
+
+// Cheese price comes in EUR — convert to USD using fx live ratio
+let _eurToUsd = ({{ latest_price.eur_try }} / {{ latest_price.usd_try }});
+window._onPriceTick = (t) => { _eurToUsd = (t.eur_try / t.usd_try); };
+
+let bidCtx = { market: null, askPx: 0, side: 'BUY', visibility: 'PUBLIC' };
+function openBid(market, askPxEur, unit) {
+  const askPxUsd = askPxEur * _eurToUsd;
+  bidCtx = { market, askPx: askPxUsd, unit, side: 'BUY', visibility: 'PUBLIC' };
+  document.getElementById('bid-market-label').textContent = market;
+  document.getElementById('bid-ask-px').textContent = '$' + askPxUsd.toLocaleString('en-US', {maximumFractionDigits:0});
+  document.getElementById('bid-price').value = Math.max(0, askPxUsd * 0.90).toFixed(0);
+  document.getElementById('bid-msg').textContent = '';
+  setBidSide('BUY'); setBidVis('PUBLIC');
+  document.getElementById('bid-modal').style.display = 'flex';
+}
+function closeBid() { document.getElementById('bid-modal').style.display = 'none'; }
+function setBidSide(s) {
+  bidCtx.side = s;
+  document.getElementById('bid-side-buy' ).classList.toggle('active-side', s === 'BUY');
+  document.getElementById('bid-side-sell').classList.toggle('active-side', s === 'SELL');
+}
+function setBidVis(v) {
+  bidCtx.visibility = v;
+  document.getElementById('bid-vis-public' ).className = 'btn btn-sm ' + (v === 'PUBLIC'  ? 'btn-primary' : 'btn-soft');
+  document.getElementById('bid-vis-private').className = 'btn btn-sm ' + (v === 'PRIVATE' ? 'btn-primary' : 'btn-soft');
+}
+async function submitBid() {
+  const px = parseFloat(document.getElementById('bid-price').value || 0);
+  if (!px) { document.getElementById('bid-msg').textContent = 'Limit fiyat girin'; return; }
+  const body = { market: bidCtx.market, side: bidCtx.side, order_type: 'LIMIT',
+                 quantity: 1, limit_price_usd: px, visibility: bidCtx.visibility };
+  const r = await fetch('/api/order', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+  const d = await r.json();
+  if (r.ok) {
+    document.getElementById('bid-msg').className = 'text-xs text-green-700';
+    document.getElementById('bid-msg').textContent = `✓ Teklif #${d.order_id} kaydedildi (${bidCtx.visibility})`;
+    setTimeout(closeBid, 1200);
+  } else {
+    document.getElementById('bid-msg').className = 'text-xs text-brand-dark';
+    document.getElementById('bid-msg').textContent = d.detail || 'Hata';
+  }
+}
+document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('bid-side-buy' )?.addEventListener('click', () => setBidSide('BUY'));
+  document.getElementById('bid-side-sell')?.addEventListener('click', () => setBidSide('SELL'));
+  document.getElementById('bid-vis-public' )?.addEventListener('click', () => setBidVis('PUBLIC'));
+  document.getElementById('bid-vis-private')?.addEventListener('click', () => setBidVis('PRIVATE'));
+  document.getElementById('bid-submit')?.addEventListener('click', submitBid);
+  document.getElementById('bid-modal')?.addEventListener('click', (e) => { if (e.target.id === 'bid-modal') closeBid(); });
+});
 </script>
 {% endblock %}

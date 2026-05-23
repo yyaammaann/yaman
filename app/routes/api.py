@@ -8,8 +8,10 @@ from pydantic import BaseModel
 from app.db import get_db
 from app.models import (
     User, WheatLot, Warehouse, WarehouseReceipt, LoanRequest, Loan,
-    Livestock, Ranch, CheeseProduct, GlobalTrade, TaxReceipt,
+    Livestock, Ranch, CheeseProduct, GlobalTrade, TaxReceipt, Order,
+    BankTransaction,
 )
+import secrets
 from app.prices import price_engine
 from app.auth import get_session
 from app.utils import generate_receipt_no, max_loan_amount
@@ -382,6 +384,332 @@ def pay_tax(trade_id: int, request: Request, db: Session = Depends(get_db)):
                          related_trade_id=trade.id)
     db.add(receipt); db.commit(); db.refresh(receipt)
     return {"ok": True, "dekont_no": dekont_no}
+
+
+# ── Wallet: deposit / withdraw / convert ──────────────────────────────────────
+TR_BANKS = [
+    "Ziraat Bankası", "İş Bankası", "Garanti BBVA", "Akbank", "Yapı Kredi",
+    "QNB Finansbank", "Halkbank", "VakıfBank", "Denizbank", "Enpara",
+    "TEB", "ING Türkiye",
+]
+FX_SPREAD = 0.005  # 0.5% spread on conversions
+
+
+def _new_ref(prefix: str) -> str:
+    return f"{prefix}-{secrets.token_hex(4).upper()}"
+
+
+class WalletMoveBody(BaseModel):
+    amount: float
+    currency: str          # TRY | USD
+    bank_name: str
+    iban: str
+
+
+@router.post("/wallet/deposit")
+def wallet_deposit(body: WalletMoveBody, request: Request, db: Session = Depends(get_db)):
+    s = get_session(request)
+    if not s:
+        raise HTTPException(403, "Login required")
+    amount = round(float(body.amount), 2)
+    ccy = body.currency.upper()
+    if amount <= 0 or amount > 10_000_000:
+        raise HTTPException(400, "amount must be between 0 and 10,000,000")
+    if ccy not in {"TRY", "USD"}:
+        raise HTTPException(400, "currency must be TRY or USD")
+    if body.bank_name not in TR_BANKS:
+        raise HTTPException(400, "Unknown TR bank")
+    if not body.iban or len(body.iban) < 16:
+        raise HTTPException(400, "IBAN too short")
+
+    user = db.get(User, s["uid"])
+    if ccy == "TRY":
+        user.try_balance += amount
+    else:
+        user.usd_balance += amount
+
+    tx = BankTransaction(
+        user_id=user.id, tx_type="DEPOSIT",
+        from_ccy=ccy, to_ccy=None,
+        amount=amount, amount_to=None, rate_used=None,
+        bank_name=body.bank_name, iban=body.iban[-4:],
+        ref_no=_new_ref("DEP"), status="COMPLETED",
+        note=f"Bank deposit from {body.bank_name}",
+    )
+    db.add(tx); db.commit(); db.refresh(tx)
+    return {"ok": True, "ref_no": tx.ref_no, "new_balance":
+            user.try_balance if ccy == "TRY" else user.usd_balance}
+
+
+@router.post("/wallet/withdraw")
+def wallet_withdraw(body: WalletMoveBody, request: Request, db: Session = Depends(get_db)):
+    s = get_session(request)
+    if not s:
+        raise HTTPException(403, "Login required")
+    amount = round(float(body.amount), 2)
+    ccy = body.currency.upper()
+    if amount <= 0:
+        raise HTTPException(400, "amount must be > 0")
+    if ccy not in {"TRY", "USD"}:
+        raise HTTPException(400, "currency must be TRY or USD")
+    if body.bank_name not in TR_BANKS:
+        raise HTTPException(400, "Unknown TR bank")
+    if not body.iban or len(body.iban) < 16:
+        raise HTTPException(400, "IBAN too short")
+
+    user = db.get(User, s["uid"])
+
+    # Tax lien: unpaid tax_owed_try is mortgaged against TRY balance.
+    if ccy == "TRY":
+        free_try = user.try_balance - user.tax_owed_try
+        if free_try < amount:
+            raise HTTPException(400,
+                f"Insufficient free TRY (tax-mortgaged ₺{user.tax_owed_try:,.2f}). "
+                f"Free: ₺{free_try:,.2f}")
+        user.try_balance -= amount
+    else:
+        if user.usd_balance < amount:
+            raise HTTPException(400, f"Insufficient USD balance (${user.usd_balance:,.2f})")
+        user.usd_balance -= amount
+
+    tx = BankTransaction(
+        user_id=user.id, tx_type="WITHDRAW",
+        from_ccy=ccy, to_ccy=None,
+        amount=amount, amount_to=None, rate_used=None,
+        bank_name=body.bank_name, iban=body.iban[-4:],
+        ref_no=_new_ref("WD"), status="COMPLETED",
+        note=f"Withdrawal to {body.bank_name}",
+    )
+    db.add(tx); db.commit(); db.refresh(tx)
+    return {"ok": True, "ref_no": tx.ref_no, "new_balance":
+            user.try_balance if ccy == "TRY" else user.usd_balance}
+
+
+class ConvertBody(BaseModel):
+    from_ccy: str   # TRY | USD
+    to_ccy: str     # TRY | USD
+    amount: float
+
+
+@router.post("/wallet/convert")
+def wallet_convert(body: ConvertBody, request: Request, db: Session = Depends(get_db)):
+    s = get_session(request)
+    if not s:
+        raise HTTPException(403, "Login required")
+    fr, to = body.from_ccy.upper(), body.to_ccy.upper()
+    if {fr, to} != {"TRY", "USD"}:
+        raise HTTPException(400, "Only TRY↔USD supported")
+    amount = round(float(body.amount), 2)
+    if amount <= 0:
+        raise HTTPException(400, "amount > 0")
+
+    user = db.get(User, s["uid"])
+    tick = price_engine.get_latest()
+    fx_usd_try = tick["usd_try"]
+
+    # Apply spread (always against the user — like a real desk)
+    if fr == "TRY":  # selling TRY for USD: effective rate is higher (more TRY per USD)
+        eff_rate = fx_usd_try * (1 + FX_SPREAD)
+        if user.try_balance - user.tax_owed_try < amount:
+            raise HTTPException(400, f"Insufficient free TRY (tax-mortgaged ₺{user.tax_owed_try:,.2f})")
+        usd_out = round(amount / eff_rate, 2)
+        user.try_balance -= amount
+        user.usd_balance += usd_out
+        amount_to = usd_out
+        rate = eff_rate
+    else:  # USD → TRY: effective rate is lower (fewer TRY per USD)
+        eff_rate = fx_usd_try * (1 - FX_SPREAD)
+        if user.usd_balance < amount:
+            raise HTTPException(400, f"Insufficient USD (${user.usd_balance:,.2f})")
+        try_out = round(amount * eff_rate, 2)
+        user.usd_balance -= amount
+        user.try_balance += try_out
+        amount_to = try_out
+        rate = eff_rate
+
+    tx = BankTransaction(
+        user_id=user.id, tx_type="CONVERT",
+        from_ccy=fr, to_ccy=to,
+        amount=amount, amount_to=amount_to, rate_used=rate,
+        bank_name=None, iban=None,
+        ref_no=_new_ref("FX"), status="COMPLETED",
+        note=f"FX {fr}→{to} @ {rate:.4f} (spread {FX_SPREAD*100:.1f}%)",
+    )
+    db.add(tx); db.commit(); db.refresh(tx)
+    return {"ok": True, "ref_no": tx.ref_no, "rate": rate,
+            "amount_to": amount_to,
+            "try_balance": user.try_balance, "usd_balance": user.usd_balance}
+
+
+# ── Orders / Bids (limit + market, public/private) ────────────────────────────
+FUNGIBLE_MARKETS = {"WHEAT_CBOT", "CATTLE_LIVE"}
+
+
+def _livestock_short_check(db, user_id: int, market: str, side: str, qty: float):
+    """No shorting of livestock — must own (item-specific) or have net-long
+    position (fungible CATTLE_LIVE)."""
+    if side != "SELL":
+        return
+    if market.startswith("LIVESTOCK:"):
+        try:
+            item_id = int(market.split(":", 1)[1])
+        except ValueError:
+            raise HTTPException(400, "Bad LIVESTOCK market id")
+        item = db.get(Livestock, item_id)
+        if not item or item.owner_id != user_id:
+            raise HTTPException(400, "Cannot SELL livestock you don't own (shorting blocked)")
+        return
+    if market == "CATTLE_LIVE":
+        bought = (db.query(GlobalTrade)
+                    .filter(GlobalTrade.user_id == user_id,
+                            GlobalTrade.market == "CATTLE_LIVE",
+                            GlobalTrade.side == "BUY").all())
+        sold = (db.query(GlobalTrade)
+                  .filter(GlobalTrade.user_id == user_id,
+                          GlobalTrade.market == "CATTLE_LIVE",
+                          GlobalTrade.side == "SELL").all())
+        net = sum(t.quantity for t in bought) - sum(t.quantity for t in sold)
+        if net < qty:
+            raise HTTPException(400,
+                f"Cannot SELL {qty} head — your net CATTLE_LIVE long position is {net:.2f}. Shorting livestock is blocked.")
+
+
+class OrderBody(BaseModel):
+    market: str               # WHEAT_CBOT | CATTLE_LIVE | LIVESTOCK:<id> | RANCH:<id> | CHEESE:<id>
+    side: str                 # BUY | SELL
+    order_type: str           # MARKET | LIMIT
+    quantity: float = 1.0
+    limit_price_usd: float | None = None
+    visibility: str = "PUBLIC"  # PUBLIC | PRIVATE
+    note: str | None = None
+
+
+@router.post("/order")
+def place_order(body: OrderBody, request: Request, db: Session = Depends(get_db)):
+    s = get_session(request)
+    if not s:
+        raise HTTPException(status_code=403, detail="Login required")
+    side = body.side.upper()
+    otype = body.order_type.upper()
+    vis = body.visibility.upper()
+    market = body.market.strip().upper()
+    if side not in {"BUY", "SELL"}:
+        raise HTTPException(400, "side must be BUY or SELL")
+    if otype not in {"MARKET", "LIMIT"}:
+        raise HTTPException(400, "order_type must be MARKET or LIMIT")
+    if vis not in {"PUBLIC", "PRIVATE"}:
+        vis = "PUBLIC"
+    if otype == "LIMIT" and (not body.limit_price_usd or body.limit_price_usd <= 0):
+        raise HTTPException(400, "LIMIT order requires limit_price_usd > 0")
+    qty = max(0.0001, float(body.quantity))
+
+    # Determine unit
+    unit = "unit"
+    if market == "WHEAT_CBOT":  unit = "t"
+    elif market == "CATTLE_LIVE": unit = "head"
+    elif market.startswith("LIVESTOCK:"): unit = "head"
+    elif market.startswith("CHEESE:"):    unit = "wheels"
+    elif market.startswith("RANCH:"):     unit = "ranch"
+
+    # No shorting livestock (enforce ownership / net-long position)
+    _livestock_short_check(db, s["uid"], market, side, qty)
+
+    # MARKET orders → execute immediately at current spot
+    if otype == "MARKET":
+        if market not in FUNGIBLE_MARKETS:
+            raise HTTPException(400, "MARKET order only valid on fungible commodities (use buy endpoints for items)")
+        tick = price_engine.get_latest()
+        spot = tick["wheat_cbot_usd"] if market == "WHEAT_CBOT" else tick["cattle_live_usd"]
+        total_usd = round(spot * qty, 2)
+        user = db.get(User, s["uid"])
+        if side == "BUY":
+            if user.usd_balance < total_usd:
+                raise HTTPException(400, "Insufficient USD balance")
+            user.usd_balance -= total_usd
+        else:
+            user.usd_balance += total_usd
+        fx_usd = tick["usd_try"]
+        tax_try = round(total_usd * fx_usd * TAX_RATE_VAT, 2)
+        user.tax_owed_try += tax_try
+        trade = GlobalTrade(user_id=user.id, side=side, market=market,
+                            quantity=qty, unit=unit, price_usd=spot,
+                            total_usd=total_usd, tax_paid=False,
+                            tax_amount_try=tax_try)
+        db.add(trade)
+        # Record a filled MARKET order for history
+        o = Order(user_id=user.id, market=market, side=side,
+                  order_type="MARKET", quantity=qty, unit=unit,
+                  limit_price_usd=None, visibility="PRIVATE",
+                  status="FILLED", filled_price_usd=spot,
+                  filled_at=datetime.utcnow(), note=body.note)
+        db.add(o); db.commit(); db.refresh(o)
+        return {"ok": True, "filled": True, "order_id": o.id,
+                "price_usd": spot, "total_usd": total_usd,
+                "tax_owed_try": tax_try}
+
+    # LIMIT order → just record, matcher fills on next crossing tick
+    o = Order(user_id=s["uid"], market=market, side=side,
+              order_type="LIMIT", quantity=qty, unit=unit,
+              limit_price_usd=float(body.limit_price_usd),
+              visibility=vis, status="OPEN",
+              note=body.note)
+    db.add(o); db.commit(); db.refresh(o)
+    return {"ok": True, "filled": False, "order_id": o.id}
+
+
+@router.post("/order/{order_id}/cancel")
+def cancel_order(order_id: int, request: Request, db: Session = Depends(get_db)):
+    s = get_session(request)
+    if not s:
+        raise HTTPException(status_code=403, detail="Login required")
+    o = db.get(Order, order_id)
+    if not o or o.user_id != s["uid"]:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if o.status != "OPEN":
+        raise HTTPException(status_code=400, detail=f"Order already {o.status}")
+    o.status = "CANCELLED"
+    db.commit()
+    return {"ok": True}
+
+
+@router.get("/orders")
+def list_orders(market: str | None = None, request: Request = None, db: Session = Depends(get_db)):
+    """Return open orders for the order book.
+
+    Visibility rule:
+    - Always include the caller's own orders (regardless of visibility).
+    - Include other users' orders only if visibility = PUBLIC.
+    """
+    s = get_session(request) if request else None
+    uid = s["uid"] if s else None
+
+    q = db.query(Order).filter(Order.status == "OPEN", Order.order_type == "LIMIT")
+    if market:
+        q = q.filter(Order.market == market.upper())
+    rows = q.order_by(Order.limit_price_usd.desc()).all()
+
+    out_bids, out_asks = [], []
+    for o in rows:
+        is_mine = (uid is not None and o.user_id == uid)
+        if not is_mine and o.visibility != "PUBLIC":
+            continue
+        bucket = out_bids if o.side == "BUY" else out_asks
+        bucket.append({
+            "id": o.id,
+            "side": o.side,
+            "qty": o.quantity,
+            "unit": o.unit,
+            "limit_price_usd": o.limit_price_usd,
+            "market": o.market,
+            "visibility": o.visibility,
+            "mine": is_mine,
+            "user_name": o.user.name if is_mine or o.visibility == "PUBLIC" else None,
+            "created_at": o.created_at.isoformat(),
+        })
+
+    out_bids.sort(key=lambda r: r["limit_price_usd"], reverse=True)
+    out_asks.sort(key=lambda r: r["limit_price_usd"])
+    return {"bids": out_bids, "asks": out_asks}
 
 
 # ── KYC verify (mock facial recognition) ──────────────────────────────────────

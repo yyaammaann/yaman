@@ -7,7 +7,7 @@ from app.db import SessionLocal
 from app.auth import hash_password
 from app.models import (
     User, Warehouse, WheatLot, WarehouseReceipt, LoanRequest, Loan,
-    Livestock, Ranch, CheeseProduct, GlobalTrade, TaxReceipt,
+    Livestock, Ranch, CheeseProduct, GlobalTrade, TaxReceipt, Order,
 )
 
 
@@ -303,6 +303,45 @@ def seed_db() -> None:
                          tax_amount_try=3_931.20,
                          executed_at=datetime(2025, 4, 2))
         db.add_all([t1, t2, t3, t4]); db.flush()
+
+        # ── Open limit orders so the book isn't empty ─────────────────────────
+        # Wheat CBOT bids/asks (spot ≈ $273-285)
+        db.add_all([
+            Order(user_id=trader_global.id, market="WHEAT_CBOT", side="BUY",
+                  order_type="LIMIT", quantity=200.0, unit="t",
+                  limit_price_usd=265.00, visibility="PUBLIC", status="OPEN",
+                  note="bulk buy"),
+            Order(user_id=trader_global.id, market="WHEAT_CBOT", side="BUY",
+                  order_type="LIMIT", quantity=100.0, unit="t",
+                  limit_price_usd=260.50, visibility="PUBLIC", status="OPEN"),
+            Order(user_id=ahmet.id, market="WHEAT_CBOT", side="SELL",
+                  order_type="LIMIT", quantity=50.0, unit="t",
+                  limit_price_usd=295.00, visibility="PUBLIC", status="OPEN",
+                  note="harvest forward"),
+            Order(user_id=fatma.id, market="WHEAT_CBOT", side="SELL",
+                  order_type="LIMIT", quantity=30.0, unit="t",
+                  limit_price_usd=305.00, visibility="PRIVATE", status="OPEN",
+                  note="hidden ask"),
+            # Cattle live (spot ≈ $1700-2000)
+            Order(user_id=emine.id, market="CATTLE_LIVE", side="SELL",
+                  order_type="LIMIT", quantity=10.0, unit="head",
+                  limit_price_usd=1980.00, visibility="PUBLIC", status="OPEN"),
+            Order(user_id=bank_zir.id, market="CATTLE_LIVE", side="BUY",
+                  order_type="LIMIT", quantity=5.0, unit="head",
+                  limit_price_usd=1700.00, visibility="PRIVATE", status="OPEN",
+                  note="hedge position"),
+            # Item-specific (bid on livestock id=1, ranch id=1, cheese id=1)
+            Order(user_id=coop_ana.id, market="LIVESTOCK:1", side="BUY",
+                  order_type="LIMIT", quantity=1.0, unit="head",
+                  limit_price_usd=1900.00, visibility="PUBLIC", status="OPEN",
+                  note="Holstein bid"),
+            Order(user_id=trader_global.id, market="RANCH:1", side="BUY",
+                  order_type="LIMIT", quantity=1.0, unit="ranch",
+                  limit_price_usd=780000.00, visibility="PUBLIC", status="OPEN"),
+            Order(user_id=bank_zir.id, market="CHEESE:1", side="BUY",
+                  order_type="LIMIT", quantity=1.0, unit="wheels",
+                  limit_price_usd=1000.00, visibility="PUBLIC", status="OPEN"),
+        ])
 
         # ── Tax receipts (dekontlar) ──────────────────────────────────────────
         db.add_all([

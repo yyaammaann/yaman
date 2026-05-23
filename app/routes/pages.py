@@ -4,7 +4,8 @@ from sqlalchemy import func
 from app.db import SessionLocal
 from app.models import (
     User, Warehouse, WheatLot, WarehouseReceipt, LoanRequest, Loan,
-    Livestock, Ranch, CheeseProduct, GlobalTrade, TaxReceipt,
+    Livestock, Ranch, CheeseProduct, GlobalTrade, TaxReceipt, Order,
+    BankTransaction,
 )
 from app.auth import get_session, hash_password, create_session, SESSION_COOKIE
 from app.i18n import get_t, get_lang, LANG_NAMES
@@ -296,8 +297,42 @@ def global_market_page(request: Request):
         trades = db.query(GlobalTrade)\
                    .order_by(GlobalTrade.executed_at.desc()).limit(50).all()
         me = db.get(User, s["uid"]) if s else None
+
+        # My open limit orders
+        my_orders = []
+        if me:
+            my_orders = (db.query(Order)
+                           .filter(Order.user_id == me.id, Order.status == "OPEN")
+                           .order_by(Order.created_at.desc()).all())
+
         return templates.TemplateResponse("global_market.html",
-            _ctx(request, s, trades=trades, me=me))
+            _ctx(request, s, trades=trades, me=me, my_orders=my_orders))
+    finally:
+        db.close()
+
+
+# ── Wallet ────────────────────────────────────────────────────────────────────
+TR_BANKS_LIST = [
+    "Ziraat Bankası", "İş Bankası", "Garanti BBVA", "Akbank", "Yapı Kredi",
+    "QNB Finansbank", "Halkbank", "VakıfBank", "Denizbank", "Enpara",
+    "TEB", "ING Türkiye",
+]
+
+
+@router.get("/wallet", response_class=HTMLResponse)
+def wallet_page(request: Request):
+    s = get_session(request)
+    if not s:
+        return RedirectResponse("/login", status_code=302)
+    db = SessionLocal()
+    try:
+        me = db.get(User, s["uid"])
+        txns = (db.query(BankTransaction)
+                  .filter(BankTransaction.user_id == me.id)
+                  .order_by(BankTransaction.created_at.desc()).limit(50).all())
+        return templates.TemplateResponse("wallet.html", _ctx(
+            request, s, me=me, txns=txns, banks=TR_BANKS_LIST,
+        ))
     finally:
         db.close()
 

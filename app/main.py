@@ -30,6 +30,8 @@ async def lifespan(app: FastAPI):
         "SELECT id FROM cheese_products LIMIT 1",
         "SELECT id FROM global_trades LIMIT 1",
         "SELECT id FROM tax_receipts LIMIT 1",
+        "SELECT visibility FROM orders LIMIT 1",
+        "SELECT ref_no FROM bank_transactions LIMIT 1",  # NEW: wallet txns
     ]
     with engine.connect() as conn:
         stale = False

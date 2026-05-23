@@ -126,6 +126,7 @@ class PriceEngine:
     async def _run(self) -> None:
         from app.db import SessionLocal
         from app.models import IndexTick
+        from app.matching import match_orders_on_tick
 
         for _ in range(120):
             self._step()
@@ -147,6 +148,12 @@ class PriceEngine:
                 db.rollback()
             finally:
                 db.close()
+
+            # Match any limit orders whose price condition is met by this tick
+            try:
+                match_orders_on_tick(tick.as_dict())
+            except Exception as exc:
+                print(f"[YAMAN] matching crash: {exc}")
 
             dead = []
             for q in self._subscribers:

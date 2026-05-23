@@ -224,6 +224,65 @@ class GlobalTrade(Base):
     user: Mapped["User"] = relationship("User", foreign_keys=[user_id])
 
 
+# ── Orders / Bids (limit + market, public/private visibility) ─────────────────
+class Order(Base):
+    __tablename__ = "orders"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+
+    # market: fungible (WHEAT_CBOT, CATTLE_LIVE) or item-specific
+    # (LIVESTOCK:42, RANCH:7, CHEESE:3)
+    market: Mapped[str] = mapped_column(String(40), index=True)
+    side: Mapped[str] = mapped_column(String(4))             # BUY | SELL
+    order_type: Mapped[str] = mapped_column(String(8))       # MARKET | LIMIT
+
+    quantity: Mapped[float] = mapped_column(Float, default=1.0)
+    unit: Mapped[str] = mapped_column(String(10), default="unit")  # t | head | kg | unit
+
+    # null for MARKET orders. Price denominated in USD for global / items
+    limit_price_usd: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+
+    visibility: Mapped[str] = mapped_column(String(8), default="PUBLIC")  # PUBLIC | PRIVATE
+    status: Mapped[str] = mapped_column(String(10), default="OPEN")       # OPEN | FILLED | CANCELLED | EXPIRED
+
+    filled_price_usd: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    filled_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    note: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    user: Mapped["User"] = relationship("User", foreign_keys=[user_id])
+
+
+# ── Wallet — bank deposits, withdrawals, FX conversions ───────────────────────
+class BankTransaction(Base):
+    __tablename__ = "bank_transactions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+
+    # DEPOSIT (bank → app) | WITHDRAW (app → bank) | CONVERT (TRY↔USD)
+    tx_type: Mapped[str] = mapped_column(String(10))
+
+    # Currency moved. For CONVERT: from_ccy=source (TRY or USD), to_ccy=target,
+    # amount=source amount, amount_to=target amount.
+    from_ccy: Mapped[str] = mapped_column(String(4))        # TRY | USD
+    to_ccy: Mapped[Optional[str]] = mapped_column(String(4), nullable=True)
+    amount: Mapped[float] = mapped_column(Float)
+    amount_to: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    rate_used: Mapped[Optional[float]] = mapped_column(Float, nullable=True)  # for CONVERT
+
+    bank_name: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
+    iban: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    ref_no: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+
+    status: Mapped[str] = mapped_column(String(12), default="COMPLETED")  # COMPLETED | PENDING | FAILED
+    note: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    user: Mapped["User"] = relationship("User", foreign_keys=[user_id])
+
+
 # ── Tax receipts / dekontlar ──────────────────────────────────────────────────
 class TaxReceipt(Base):
     __tablename__ = "tax_receipts"

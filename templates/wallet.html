@@ -1,0 +1,239 @@
+{% extends "base.html" %}
+{% block title %}{{ t.wallet }} · YAMAN{% endblock %}
+
+{% block content %}
+<div class="flex items-baseline justify-between flex-wrap gap-2 mb-6">
+  <h1 class="text-2xl font-bold">💼 {{ t.wallet }}</h1>
+  <span class="text-sm text-stone-500">{{ session.name }}</span>
+</div>
+
+<!-- Balances -->
+<section class="grid md:grid-cols-3 gap-4 mb-8">
+  <div class="card p-4">
+    <div class="stat-label">{{ t.try_balance }}</div>
+    <div class="stat-value">₺{{ "{:,.2f}".format(me.try_balance) }}</div>
+    {% if me.tax_owed_try > 0 %}
+    <div class="text-xs text-brand-dark mt-1">{{ t.mortgaged_balance }}: ₺{{ "{:,.2f}".format(me.tax_owed_try) }}</div>
+    <div class="text-xs text-stone-500">{{ t.available_balance }}: ₺{{ "{:,.2f}".format(me.try_balance - me.tax_owed_try) }}</div>
+    {% endif %}
+  </div>
+  <div class="card p-4">
+    <div class="stat-label">{{ t.usd_balance }}</div>
+    <div class="stat-value">${{ "{:,.2f}".format(me.usd_balance) }}</div>
+  </div>
+  <div class="card p-4">
+    <div class="stat-label">{{ t.fx_usd_try }} (canlı)</div>
+    <div class="stat-value tabular"><span id="fx-usd-try">{{ "%.4f"|format(latest_price.usd_try) }}</span></div>
+    <div class="text-xs text-stone-500">{{ t.fx_spread_note }}</div>
+  </div>
+</section>
+
+<!-- 3 action cards -->
+<section class="grid md:grid-cols-3 gap-4 mb-8">
+
+  <!-- Deposit -->
+  <div class="card p-5">
+    <div class="flex items-center gap-2 mb-1"><span class="text-2xl">💰</span><h2 class="font-bold">{{ t.deposit }}</h2></div>
+    <p class="text-xs text-stone-500 mb-3">TR bankası → cüzdan</p>
+    <label class="text-xs">{{ t.bank }}</label>
+    <select id="dep-bank" class="w-full mt-1">
+      {% for b in banks %}<option>{{ b }}</option>{% endfor %}
+    </select>
+    <label class="text-xs mt-2 block">{{ t.iban }}</label>
+    <input type="text" id="dep-iban" placeholder="TR00 0000 0000 0000 0000 0000 00" class="w-full mt-1 font-mono"/>
+    <label class="text-xs mt-2 block">Tutar & Para birimi</label>
+    <div class="grid grid-cols-3 gap-2 mt-1">
+      <input type="number" id="dep-amount" min="1" step="100" value="10000" class="col-span-2"/>
+      <select id="dep-ccy">
+        <option value="TRY">₺ TRY</option>
+        <option value="USD">$ USD</option>
+      </select>
+    </div>
+    <button onclick="walletDeposit()" class="btn btn-primary w-full justify-center mt-3">{{ t.deposit_money }}</button>
+    <div id="dep-msg" class="text-xs mt-2"></div>
+  </div>
+
+  <!-- Withdraw -->
+  <div class="card p-5">
+    <div class="flex items-center gap-2 mb-1"><span class="text-2xl">💸</span><h2 class="font-bold">{{ t.withdraw }}</h2></div>
+    <p class="text-xs text-stone-500 mb-3">Cüzdan → TR bankası</p>
+    <label class="text-xs">{{ t.bank }}</label>
+    <select id="wd-bank" class="w-full mt-1">
+      {% for b in banks %}<option>{{ b }}</option>{% endfor %}
+    </select>
+    <label class="text-xs mt-2 block">{{ t.iban }}</label>
+    <input type="text" id="wd-iban" placeholder="TR00 0000 0000 0000 0000 0000 00" class="w-full mt-1 font-mono"/>
+    <label class="text-xs mt-2 block">Tutar & Para birimi</label>
+    <div class="grid grid-cols-3 gap-2 mt-1">
+      <input type="number" id="wd-amount" min="1" step="100" value="5000" class="col-span-2"/>
+      <select id="wd-ccy">
+        <option value="TRY">₺ TRY</option>
+        <option value="USD">$ USD</option>
+      </select>
+    </div>
+    <button onclick="walletWithdraw()" class="btn btn-soft w-full justify-center mt-3" style="border-color: #b91c1c; color: #b91c1c;">{{ t.withdraw_money }}</button>
+    <div id="wd-msg" class="text-xs mt-2"></div>
+  </div>
+
+  <!-- Convert -->
+  <div class="card p-5">
+    <div class="flex items-center gap-2 mb-1"><span class="text-2xl">🔄</span><h2 class="font-bold">{{ t.convert }}</h2></div>
+    <p class="text-xs text-stone-500 mb-3">TL ↔ USD canlı kurla</p>
+    <div class="grid grid-cols-2 gap-2">
+      <div>
+        <label class="text-xs">Kaynak</label>
+        <select id="cv-from" class="w-full mt-1">
+          <option value="TRY">₺ TRY</option>
+          <option value="USD">$ USD</option>
+        </select>
+      </div>
+      <div>
+        <label class="text-xs">Hedef</label>
+        <select id="cv-to" class="w-full mt-1">
+          <option value="USD">$ USD</option>
+          <option value="TRY">₺ TRY</option>
+        </select>
+      </div>
+    </div>
+    <label class="text-xs mt-2 block">Kaynak tutar</label>
+    <input type="number" id="cv-amount" min="0.01" step="0.01" value="1000" class="w-full mt-1"/>
+    <div class="card-2 p-3 text-xs mt-2">
+      <div class="flex justify-between"><span class="text-stone-500">Kur:</span> <span id="cv-rate" class="tabular">—</span></div>
+      <div class="flex justify-between"><span class="text-stone-500">Alacağın:</span> <span id="cv-out" class="tabular font-bold">—</span></div>
+    </div>
+    <button onclick="walletConvert()" class="btn btn-primary w-full justify-center mt-3">{{ t.convert_currency }}</button>
+    <div id="cv-msg" class="text-xs mt-2"></div>
+  </div>
+</section>
+
+<!-- Transactions -->
+<section>
+  <h2 class="section-h mb-3">{{ t.transactions }} ({{ txns|length }})</h2>
+  {% if txns %}
+  <div class="card overflow-x-auto">
+    <table class="tbl">
+      <thead>
+        <tr>
+          <th>{{ t.reference_no }}</th>
+          <th>Tip</th>
+          <th>{{ t.amount }}</th>
+          <th>{{ t.bank }}</th>
+          <th>{{ t.status }}</th>
+          <th>{{ t.created_at }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for tx in txns %}
+        <tr>
+          <td class="mono">{{ tx.ref_no }}</td>
+          <td>
+            <span class="badge
+              {% if tx.tx_type == 'DEPOSIT' %}b-green
+              {% elif tx.tx_type == 'WITHDRAW' %}b-red
+              {% else %}b-blue{% endif %}">
+              {% if tx.tx_type == 'DEPOSIT' %}↓ {{ t.deposit }}
+              {% elif tx.tx_type == 'WITHDRAW' %}↑ {{ t.withdraw }}
+              {% else %}🔄 {{ t.convert }}{% endif %}
+            </span>
+          </td>
+          <td class="mono num">
+            {% if tx.tx_type == 'CONVERT' %}
+              {% if tx.from_ccy == 'TRY' %}₺{% else %}${% endif %}{{ "{:,.2f}".format(tx.amount) }}
+              → {% if tx.to_ccy == 'TRY' %}₺{% else %}${% endif %}{{ "{:,.2f}".format(tx.amount_to) }}
+              <span class="text-xs text-stone-400">@ {{ "%.4f"|format(tx.rate_used or 0) }}</span>
+            {% else %}
+              {% if tx.from_ccy == 'TRY' %}₺{% else %}${% endif %}{{ "{:,.2f}".format(tx.amount) }}
+            {% endif %}
+          </td>
+          <td class="text-xs">
+            {% if tx.bank_name %}{{ tx.bank_name }}<br/><span class="text-stone-400 mono">…{{ tx.iban or "" }}</span>{% else %}—{% endif %}
+          </td>
+          <td>
+            <span class="badge {% if tx.status == 'COMPLETED' %}b-green{% elif tx.status == 'PENDING' %}b-amber{% else %}b-red{% endif %}">{{ tx.status }}</span>
+          </td>
+          <td class="text-xs text-stone-500">{{ tx.created_at.strftime("%Y-%m-%d %H:%M") }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="text-stone-500 text-sm">{{ t.no_data }}</p>
+  {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let fxRate = {{ latest_price.usd_try }};
+window._onPriceTick = (t) => { fxRate = t.usd_try; refreshConvert(); };
+
+function refreshConvert() {
+  const fr = document.getElementById('cv-from').value;
+  const to = document.getElementById('cv-to').value;
+  const amt = parseFloat(document.getElementById('cv-amount').value || 0);
+  if (fr === to) {
+    document.getElementById('cv-rate').textContent = '—';
+    document.getElementById('cv-out').textContent = '—';
+    return;
+  }
+  // 0.5% spread
+  let rate, out;
+  if (fr === 'TRY') { rate = fxRate * 1.005; out = amt / rate; }
+  else              { rate = fxRate * 0.995; out = amt * rate; }
+  document.getElementById('cv-rate').textContent = rate.toFixed(4) + ' (' + fr + '/' + (fr === 'TRY' ? 'USD' : 'TRY') + ')';
+  const sym = to === 'TRY' ? '₺' : '$';
+  document.getElementById('cv-out').textContent = sym + out.toLocaleString('tr-TR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+}
+
+async function walletDeposit() {
+  const body = {
+    bank_name: document.getElementById('dep-bank').value,
+    iban: document.getElementById('dep-iban').value.trim().replace(/\s/g, ''),
+    amount: parseFloat(document.getElementById('dep-amount').value || 0),
+    currency: document.getElementById('dep-ccy').value,
+  };
+  const m = document.getElementById('dep-msg');
+  if (body.iban.length < 16) { m.className='text-xs text-brand-dark'; m.textContent='IBAN ≥ 16 karakter'; return; }
+  const r = await fetch('/api/wallet/deposit', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+  const d = await r.json();
+  if (r.ok) { m.className='text-xs text-green-700'; m.textContent='✓ Ref: ' + d.ref_no; setTimeout(() => location.reload(), 900); }
+  else { m.className='text-xs text-brand-dark'; m.textContent = d.detail || 'Hata'; }
+}
+
+async function walletWithdraw() {
+  const body = {
+    bank_name: document.getElementById('wd-bank').value,
+    iban: document.getElementById('wd-iban').value.trim().replace(/\s/g, ''),
+    amount: parseFloat(document.getElementById('wd-amount').value || 0),
+    currency: document.getElementById('wd-ccy').value,
+  };
+  const m = document.getElementById('wd-msg');
+  if (body.iban.length < 16) { m.className='text-xs text-brand-dark'; m.textContent='IBAN ≥ 16 karakter'; return; }
+  const r = await fetch('/api/wallet/withdraw', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+  const d = await r.json();
+  if (r.ok) { m.className='text-xs text-green-700'; m.textContent='✓ Ref: ' + d.ref_no; setTimeout(() => location.reload(), 900); }
+  else { m.className='text-xs text-brand-dark'; m.textContent = d.detail || 'Hata'; }
+}
+
+async function walletConvert() {
+  const body = {
+    from_ccy: document.getElementById('cv-from').value,
+    to_ccy:   document.getElementById('cv-to').value,
+    amount:   parseFloat(document.getElementById('cv-amount').value || 0),
+  };
+  const m = document.getElementById('cv-msg');
+  if (body.from_ccy === body.to_ccy) { m.className='text-xs text-brand-dark'; m.textContent='Aynı para birimi seçilemez'; return; }
+  const r = await fetch('/api/wallet/convert', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+  const d = await r.json();
+  if (r.ok) { m.className='text-xs text-green-700'; m.textContent='✓ Ref: ' + d.ref_no + ' · kur ' + d.rate.toFixed(4); setTimeout(() => location.reload(), 900); }
+  else { m.className='text-xs text-brand-dark'; m.textContent = d.detail || 'Hata'; }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  ['cv-from','cv-to','cv-amount'].forEach(id => document.getElementById(id)?.addEventListener('input', refreshConvert));
+  ['cv-from','cv-to'].forEach(id => document.getElementById(id)?.addEventListener('change', refreshConvert));
+  refreshConvert();
+});
+</script>
+{% endblock %}

@@ -167,6 +167,19 @@ _EN = {
     "tons_short": "t",
     "occupants": "Occupants",
     "who_stores_what": "Who stores what",
+
+    # Wallet
+    "wallet": "Wallet", "nav_wallet": "Wallet",
+    "deposit": "Deposit", "withdraw": "Withdraw", "convert": "Convert",
+    "deposit_money": "Deposit money", "withdraw_money": "Withdraw money",
+    "convert_currency": "Convert currency",
+    "bank": "Bank", "iban": "IBAN",
+    "reference_no": "Reference",
+    "transactions": "Transactions",
+    "no_short_livestock": "Shorting livestock is not allowed — you must own to sell.",
+    "fx_spread_note": "Mid-market rate ± 0.5% spread applies.",
+    "tagline_simple": "Buy & sell crops, livestock, cheese — in TRY or USD.",
+    "tagline_one_line": "One platform for ELÜS, loans, livestock, cheese, global wheat.",
 }
 
 
@@ -302,6 +315,20 @@ _TR = {
     "tons_short": "t",
     "occupants": "Yatıranlar",
     "who_stores_what": "Kim ne tutuyor",
+
+    # Wallet
+    "wallet": "Cüzdan", "nav_wallet": "Cüzdan",
+    "deposit": "Para Yatır", "withdraw": "Para Çek", "convert": "Çevir",
+    "deposit_money": "Para yatır",
+    "withdraw_money": "Para çek",
+    "convert_currency": "Döviz çevir",
+    "bank": "Banka", "iban": "IBAN",
+    "reference_no": "Referans No",
+    "transactions": "İşlemler",
+    "no_short_livestock": "Canlı hayvanda açığa satış yasak — satmak için sahip olmalısın.",
+    "fx_spread_note": "Orta piyasa kuru ± %0.5 spread uygulanır.",
+    "tagline_simple": "TL veya USD ile tahıl, hayvan, peynir al-sat.",
+    "tagline_one_line": "ELÜS, kredi, canlı hayvan, peynir, global buğday — tek platformda.",
 }
 
 
